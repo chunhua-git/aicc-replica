@@ -1,0 +1,75 @@
+# AICC 外呼复刻 — 本地一键启动
+# 用法：cp .env.example .env && docker compose up -d --build
+# 访问：前端 http://localhost:3000 ，后端 API http://localhost:8080
+# 默认账号：手机号 13800000000 / 密码 Admin123456
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: aicc-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aicc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aicc_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-aicc}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aicc} -d ${POSTGRES_DB:-aicc}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: aicc-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: aicc-backend
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-aicc}:${POSTGRES_PASSWORD:-aicc_dev_password}@postgres:5432/${POSTGRES_DB:-aicc}?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_me}
+      # 语音链路（MVP 默认走模拟；配了 key 才会调真实模型，见 README）
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+      ASR_BASE_URL: ${ASR_BASE_URL:-}
+      ASR_API_KEY: ${ASR_API_KEY:-}
+      TTS_BASE_URL: ${TTS_BASE_URL:-}
+      TTS_API_KEY: ${TTS_API_KEY:-}
+      TTS_VOICE: ${TTS_VOICE:-}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: aicc-frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  redisdata:
